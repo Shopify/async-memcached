@@ -410,6 +410,161 @@ async fn test_set_fails_with_value_too_large() {
 #[ignore = "Relies on a running memcached server"]
 #[tokio::test]
 #[parallel]
+async fn test_cas_with_string_value() {
+    let key = "cas-key-with-str-value";
+
+    let mut client = setup_client(&[key]).await;
+
+    let value = "value";
+    let cas_result = client.cas(key, value, None, None, 0).await;
+
+    assert!(
+        cas_result.is_ok(),
+        "failed to cas {}, {:?}",
+        key,
+        cas_result
+    );
+
+    let get_result = client.get(key).await;
+
+    assert!(get_result.is_ok());
+
+    assert_eq!(
+        String::from_utf8(
+            get_result
+                .expect("should have unwrapped a Result")
+                .expect("should have unwrapped an Option")
+                .data
+                .unwrap()
+        )
+        .expect("failed to parse String from bytes"),
+        value
+    );
+}
+
+#[ignore = "Relies on a running memcached server"]
+#[tokio::test]
+#[parallel]
+async fn test_cas_with_string_ref_value() {
+    let key = "cas-key-with-String-reference-value";
+
+    let mut client = setup_client(&[key]).await;
+
+    let value = String::from("value");
+    let cas_result = client.cas(key, &value, None, None, 0).await;
+
+    assert!(
+        cas_result.is_ok(),
+        "failed to cas {}, {:?}",
+        key,
+        cas_result
+    );
+
+    let get_result = client.get(key).await;
+
+    assert_eq!(
+        String::from_utf8(
+            get_result
+                .expect("should have unwrapped a Result")
+                .expect("should have unwrapped an Option")
+                .data
+                .unwrap()
+        )
+        .expect("failed to parse String from bytes"),
+        value
+    );
+}
+
+#[ignore = "Relies on a running memcached server"]
+#[tokio::test]
+#[parallel]
+async fn test_cas_with_u64_value() {
+    let key = "cas-key-with-u64-value";
+
+    let mut client = setup_client(&[key]).await;
+
+    let value: u64 = 20;
+
+    let result = client.cas(key, value, None, None, 0).await;
+
+    assert!(result.is_ok(), "failed to cas {}, {:?}", key, result);
+
+    let result = client.get(key).await;
+
+    assert_eq!(
+        value,
+        btoi::btoi::<u64>(
+            &result
+                .expect("should have unwrapped a Result")
+                .expect("should have unwrapped an Option")
+                .data
+                .unwrap()
+        )
+        .expect("couldn't parse data from bytes to integer")
+    );
+}
+
+#[ignore = "Relies on a running memcached server"]
+#[tokio::test]
+#[parallel]
+async fn test_cas_succeeds_with_max_length_key() {
+    let key = "c".repeat(MAX_KEY_LENGTH);
+
+    let mut client = setup_client(&[&key]).await;
+
+    let value = "value";
+    let cas_result = client.cas(&key, value, None, None, 0).await;
+
+    assert!(cas_result.is_ok());
+    assert_eq!(
+        client.get(&key).await.unwrap().unwrap().data.as_deref(),
+        Some(value.as_bytes())
+    );
+}
+
+#[ignore = "Relies on a running memcached server"]
+#[tokio::test]
+#[parallel]
+async fn test_cas_fails_with_key_too_long() {
+    let key = "c".repeat(MAX_KEY_LENGTH + 1);
+
+    let mut client = setup_client(&[&key]).await;
+
+    let value = "value";
+    let cas_result = client.cas(&key, value, None, None, 0).await;
+
+    assert!(matches!(
+        cas_result,
+        Err(Error::Protocol(Status::Error(ErrorKind::KeyTooLong)))
+    ));
+}
+
+#[ignore = "Relies on a running memcached server"]
+#[tokio::test]
+#[parallel]
+async fn test_cas_fails_with_value_too_large() {
+    let key = "key-with-value-that-exceeds-max-payload-size";
+
+    let mut client = setup_client(&[key]).await;
+
+    let value = "a".repeat(LARGE_PAYLOAD_SIZE * 2);
+    let cas_result = client.cas(key, &value, None, None, 0).await;
+
+    assert!(
+        cas_result.is_err(),
+        "failed to cas {}, {:?}",
+        key,
+        cas_result
+    );
+
+    let get_result = client.get(key).await;
+
+    assert!(matches!(get_result, Ok(None)));
+}
+
+#[ignore = "Relies on a running memcached server"]
+#[tokio::test]
+#[parallel]
 async fn test_get_multi() {
     let keys = ["mg-key1", "mg-key2", "mg-key3"];
     let values = ["value1", "value2", "value3"];

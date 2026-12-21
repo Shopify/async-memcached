@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - ReleaseDate
 
+- Added support for the CAS operation to the ASCII protocol
+
 ## [0.11.1] - 2026-11-23
 
 ### Fixed
