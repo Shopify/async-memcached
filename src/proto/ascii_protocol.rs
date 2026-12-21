@@ -78,6 +78,24 @@ pub trait AsciiProtocol {
         K: AsRef<[u8]>,
         V: AsMemcachedValue;
 
+    /// Attempts to set the given key.
+    ///
+    /// If `ttl` or `flags` are not specified, they will default to 0. If the value is set
+    /// successfully, `()` is returned, otherwise [`Error`] is returned.
+    /// If cas is the same as the stored cas value, then this is like set.
+    /// If not, then [`Error`] is returned.
+    fn cas<K, V>(
+        &mut self,
+        key: K,
+        value: V,
+        ttl: Option<i64>,
+        flags: Option<u32>,
+        cas: u64,
+    ) -> impl Future<Output = Result<(), Error>>
+    where
+        K: AsRef<[u8]>,
+        V: AsMemcachedValue;
+
     /// Attempts to add multiple keys and values through pipelined commands.
     ///
     /// If `ttl` or `flags` are not specified, they will default to 0. The same values for `ttl` and `flags` will be applied to each key.
@@ -317,6 +335,58 @@ impl AsciiProtocol for Client {
         operation.complete();
 
         Ok(results)
+    }
+
+    async fn cas<K, V>(
+        &mut self,
+        key: K,
+        value: V,
+        ttl: Option<i64>,
+        flags: Option<u32>,
+        cas: u64,
+    ) -> Result<(), Error>
+    where
+        K: AsRef<[u8]>,
+        V: AsMemcachedValue,
+    {
+        let kr = Self::validate_key(key.as_ref())?;
+        let vr = value.as_bytes();
+
+        let mut operation = self.start_operation()?;
+
+        operation.conn.write_all(b"cas ").await?;
+        operation.conn.write_all(kr).await?;
+
+        let flags = flags.unwrap_or(0).to_string();
+        operation.conn.write_all(b" ").await?;
+        operation.conn.write_all(flags.as_ref()).await?;
+
+        let ttl = ttl.unwrap_or(0).to_string();
+        operation.conn.write_all(b" ").await?;
+        operation.conn.write_all(ttl.as_ref()).await?;
+
+        let vlen = vr.len().to_string();
+        operation.conn.write_all(b" ").await?;
+        operation.conn.write_all(vlen.as_ref()).await?;
+        operation.conn.write_all(b"\r\n").await?;
+
+        operation.conn.write_all(vr.as_ref()).await?;
+        operation.conn.write_all(cas.to_string().as_ref()).await?;
+        operation.conn.write_all(b"\r\n").await?;
+
+        operation.conn.flush().await?;
+
+        let response = operation.get_read_write_response().await?;
+        if let Response::Status(status) = &response {
+            Self::fail_on_rejected_line(status)?;
+        }
+        operation.complete();
+
+        match response {
+            Response::Status(Status::Stored) => Ok(()),
+            Response::Status(s) => Err(s.into()),
+            _ => Err(Status::Error(ErrorKind::Protocol(None)).into()),
+        }
     }
 
     async fn add<K, V>(
